@@ -2,7 +2,7 @@
 <html lang="ko">
 <head>
 <meta charset="UTF-8">
-<!-- v0.11.1 -->
+<!-- v0.12.0 -->
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>정위치를 지나치기 전에: 철도 운전 시뮬레이터</title>
 <style>
@@ -53,17 +53,17 @@
   #scoreRow { font-size: 20px; font-weight: 700; margin-top: 6px; }
 
   #msg {
-    top: 230px; left: 50%; transform: translateX(-50%); display: none;
+    top: calc(var(--info-h, 200px) + 16px); left: 50%; transform: translateX(-50%); display: none;
     font-size: 17px; font-weight: 700; padding: 10px 18px; white-space: nowrap;
   }
   #eb {
-    top: 280px; left: 50%; transform: translateX(-50%); display: none;
+    top: calc(var(--info-h, 200px) + 66px); left: 50%; transform: translateX(-50%); display: none;
     background: rgba(200, 30, 30, 0.9); font-size: 22px; font-weight: 900; padding: 8px 24px;
   }
 
   /* 시각표 패널 (T 키) */
   #tt {
-    top: 240px; right: 10px; display: none; min-width: 250px; font-size: 14px;
+    top: calc(var(--info-h, 200px) + 16px); right: 10px; display: none; min-width: 250px; font-size: 14px;
   }
   #tt .tt-title { font-weight: 700; margin-bottom: 6px; color: #ffd966; }
   #tt table { width: 100%; border-collapse: collapse; }
@@ -73,7 +73,7 @@
 
   /* 스킵 버튼 (출발 시각 10초 이상 전, 문을 한 번 이상 연 뒤) */
   #skipBtn {
-    position: fixed; left: 50%; bottom: 200px; transform: translateX(-50%);
+    position: fixed; left: 50%; bottom: calc(var(--lever-h, 200px) + 12px); transform: translateX(-50%);
     width: auto; padding: 12px 26px; font-size: 16px; display: none; z-index: 5;
   }
 
@@ -92,7 +92,7 @@
     box-shadow: inset 0 0 14px #000, 0 0 0 1px #222;
   }
   #scrollWrap::before {
-    content: ""; position: absolute; left: 0; right: 0; top: 48px; height: 24px;
+    content: ""; position: absolute; left: 0; right: 0; top: calc(50% - 12px); height: 24px;
     border-top: 2px solid rgba(255, 210, 90, 0.85);
     border-bottom: 2px solid rgba(255, 210, 90, 0.85);
     background: rgba(255, 210, 90, 0.08); pointer-events: none; z-index: 2;
@@ -113,13 +113,32 @@
   .notch.active.b { background: #c0392b; color: #fff; }
   .notch.active.n { background: #d4a017; color: #111; }
 
+  /* 메뉴 열림: 조작판을 흐리게 하고 메뉴 버튼 표시 (v0.12.0) */
+  #lever > .lv-left, #lever > .lv-mid, #lever > .rt-grid { transition: filter 0.25s, opacity 0.25s; }
+  #lever.menu-open > .lv-left, #lever.menu-open > .lv-mid, #lever.menu-open > .rt-grid {
+    filter: blur(5px); opacity: 0.4; pointer-events: none;
+  }
+  body.paused #c, body.paused #cab, body.paused #gauge, body.paused #info,
+  body.paused #msg, body.paused #tt, body.paused #eb, body.paused #skipBtn {
+    filter: blur(4px); transition: filter 0.25s;
+  }
+  #pauseMenu {
+    position: absolute; inset: 0; display: none; align-items: center; justify-content: center;
+    flex-wrap: wrap; gap: 12px; padding: 12px; z-index: 4;
+  }
+  #lever.menu-open #pauseMenu { display: flex; }
+  #pauseMenu .pm-btn { width: auto; margin: 0; padding: 12px 22px; font-size: 16px; min-width: 130px; }
+  #pauseClose {
+    position: absolute; top: 6px; right: 10px; border: 0; background: none; color: #fff;
+    font-size: 26px; line-height: 1; cursor: pointer; font-family: inherit; padding: 4px 8px;
+  }
   .lv-mid, .lv-right { display: flex; flex-direction: column; gap: 6px; }
   .lv-mid .btn { width: 100%; margin: 0; padding: 9px 10px; }
 
   .rt-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 5px; }
   .rt-grid .btn { width: 100%; margin: 0; padding: 6px 4px; font-size: 13px; }
   .rt-grid .hint { grid-column: 1 / span 2; font-size: 12px; color: #aaa; text-align: center; }
-  .rt-grid #restartBtn { grid-column: 1 / span 2; }
+  .rt-grid #menuBtn { grid-column: 1 / span 2; }
   .rt-grid #ebBtn { grid-column: 1 / span 2; }
   .btn {
     display: block; width: 100%; margin: 5px 0; padding: 9px; border: 0; border-radius: 6px;
@@ -224,6 +243,45 @@
   #helpPanel td:first-child { width: 36%; font-weight: 700; white-space: nowrap; }
   #helpPanel ul { margin: 0; padding-left: 20px; line-height: 1.7; }
   #helpPanel p { margin: 0; line-height: 1.6; }
+
+  /* ===== 화면 크기 대응 (v0.12.0) ===== */
+  @media (max-width: 900px) {
+    #gauge { width: 200px; }
+    #info { width: min(380px, 56vw); }
+    #info .head { font-size: 17px; }
+    #clockTxt { font-size: 32px; }
+    #stateTxt { font-size: 15px; }
+    #tgtRow, #doorRow { font-size: 13px; }
+    #scoreRow { font-size: 17px; }
+    #lever { gap: 10px; padding: 8px 12px; }
+    .rt-grid .btn { font-size: 12px; }
+  }
+  @media (max-width: 600px) {
+    #gauge { width: 150px; top: 6px; left: 6px; padding: 6px 8px; }
+    #spd { font-size: 34px; }
+    #dirTxt { font-size: 12px; }
+    #info { top: 6px; right: 6px; width: 60vw; padding: 6px 8px; }
+    #info .head { font-size: 12px; }
+    #clockTxt { font-size: 22px; margin-top: 0; }
+    #stateTxt { font-size: 12px; min-height: 16px; }
+    #tgtRow { font-size: 11px; min-height: 16px; margin-top: 0; }
+    #doorRow { font-size: 11px; margin-top: 0; }
+    #scoreRow { font-size: 14px; margin-top: 2px; }
+    #msg { font-size: 13px; padding: 8px 12px; white-space: normal; width: 88vw; text-align: center; }
+    #eb { font-size: 16px; }
+    #tt { right: 6px; min-width: 200px; font-size: 12px; }
+    #lever { grid-template-columns: 1fr 1fr; gap: 8px; padding: 8px 10px; }
+    #scrollWrap { height: 96px; }
+    .rt-grid { grid-column: 1 / span 2; }
+    .rt-grid .btn { padding: 8px 4px; }
+    .lv-mid .btn { padding: 7px 8px; font-size: 13px; }
+    #pauseMenu .pm-btn { min-width: 110px; padding: 10px 14px; font-size: 14px; }
+  }
+  @media (max-height: 520px) {
+    #scrollWrap { height: 72px; }
+    #lever { padding: 6px 10px; }
+    #clockTxt { font-size: 22px; }
+  }
 </style>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 </head>
@@ -237,7 +295,7 @@
     <button class="mcard blue" id="cardHsr"><span class="badge">준비 중</span><div class="t">고속철도 운전</div><div class="e">high-speed rail</div></button>
     <button class="mcard orange" id="cardHelp"><div class="t">도움말</div><div class="e">help</div></button>
   </div>
-  <div class="ver" id="menuVer">v0.11.1</div>
+  <div class="ver" id="menuVer">v0.12.0</div>
 </div>
 <div id="menuToast"></div>
 <div id="helpModal">
@@ -257,6 +315,7 @@
       <tr><td>K</td><td>시각 스킵</td></tr>
       <tr><td>T</td><td>시각표</td></tr>
       <tr><td>R</td><td>다시하기</td></tr>
+      <tr><td>ESC</td><td>메뉴 열기/닫기 (게임이 잠시 멈춥니다)</td></tr>
       <tr><td>M</td><td>사운드 켜기/끄기 (홈 화면에서만)</td></tr>
     </table>
     <h3>점수 규칙 요약</h3>
@@ -329,8 +388,14 @@
     <button class="btn door" id="openB" title="P">열림 ②</button>
     <button class="btn door" id="closeBtn" title="C">닫힘</button>
     <button class="btn dir" id="dirBtn" title="G">▶ 전진 (G)</button>
-    <button class="btn" id="restartBtn" title="R">다시하기 (R)</button>
+    <button class="btn" id="menuBtn" title="ESC">메뉴 (ESC)</button>
     <button class="btn eb" id="ebBtn" title="Space">비상제동</button>
+  </div>
+  <div id="pauseMenu">
+    <button id="pauseClose" aria-label="메뉴 닫기" title="ESC">×</button>
+    <button class="btn pm-btn" id="pmMain">메인으로</button>
+    <button class="btn pm-btn" id="pmRestart">다시하기 (R)</button>
+    <button class="btn pm-btn" id="pmSound">🔊 소리 끄기</button>
   </div>
 </div>
 
@@ -397,6 +462,11 @@ let dir = 1;                      // 1 = 전진, -1 = 후진
 let emergency = false;
 let atsHalt = false;              // 지금 멈추는 중인 제동이 ATS에 의한 것인지
 let stationIdx = 0, score = 0, finished = false;
+let bd = {};                     // 항목별 점수 합계 (결과 내역용, v0.12.1)
+function addScore(key, delta) {  // 항목별 기록 + 총점은 0 아래로 내려가지 않음
+  bd[key] = (bd[key] || 0) + delta;
+  score = Math.max(0, score + delta);
+}
 let msgTimer = 0;
 let stationed = false;            // 정차구역 안에서 정차한 상태 (문 취급 가능)
 let stopScored = false;           // 이 역의 첫 정지를 이미 처리했는지 (정위치 점수 판정)
@@ -432,6 +502,10 @@ const cellsEl = document.getElementById('cells');
 const ttEl = document.getElementById('tt');
 const skipBtnEl = document.getElementById('skipBtn');
 const soundBtnEl = document.getElementById('soundBtn');
+const leverEl = document.getElementById('lever');
+const infoEl = document.getElementById('info');
+const pauseSoundEl = document.getElementById('pmSound');
+let pauseOpen = false;           // 메뉴가 열려 게임이 멈춘 상태 (v0.12.0)
 const dirBtnEl = document.getElementById('dirBtn');
 const needleEl = document.getElementById('needle');
 const limLineEl = document.getElementById('limLine');
@@ -621,6 +695,7 @@ function toggleSound() {
   if (audioCtx.state === 'suspended') audioCtx.resume();
   master.gain.setTargetAtTime(soundOn ? MASTER_VOL : 0, audioCtx.currentTime, 0.05);
   soundBtnEl.textContent = soundOn ? '🔊' : '🔇';
+  pauseSoundEl.textContent = soundOn ? '🔊 소리 끄기' : '🔇 소리 켜기';
 }
 
 // 짧은 음 한 개 (when: 지금부터 몇 초 뒤에 울릴지)
@@ -736,7 +811,7 @@ function sfxFinale(tier) {
 function updateSound() {
   if (!audioCtx) return;
   const t = audioCtx.currentTime;
-  const on = soundOn && !finished;
+  const on = soundOn && !finished && !pauseOpen;
 
   // 구동음·바퀴음
   const sp = on ? Math.min(1, v / VMAX) : 0;
@@ -775,7 +850,7 @@ function updateLever() {
     el.classList.remove('active', 'p', 'b', 'n');
     const d = n - notch;
     if (d === 0) el.classList.add('active', n > 0 ? 'p' : n < 0 ? 'b' : 'n');
-    el.style.top = ((2 + d) * 24 + 1) + 'px';
+    el.style.top = `calc(50% + ${d * 24 - 11}px)`;
     el.style.transform = `rotateX(${-d * 28}deg)`;
     const ad = Math.abs(d);
     el.style.opacity = ad > 2 ? 0 : (1 - ad * 0.3);
@@ -807,6 +882,7 @@ function toggleDir() {
   if (notch !== 0) { showMsg('마스콘을 중립 N에 두고 방향을 바꾸세요'); return; }
   if (v > 0) { showMsg('완전히 정차한 뒤에 방향을 바꿀 수 있어요'); return; }
   if (doorState !== 'closed' || stationed) { showMsg('문 취급을 마친 뒤 방향을 바꿀 수 있어요'); return; }
+  if (waitingDepart) { showMsg(`출발 시각 ${fmt(depTarget)}까지 방향을 바꿀 수 없어요`, 2500); return; }
   dir = -dir;
   showMsg(dir > 0 ? '전진 방향으로 전환' : '후진 방향으로 전환 (최고 10km/h)', 2000);
 }
@@ -820,18 +896,23 @@ document.getElementById('up').addEventListener('click', notchUp);
 document.getElementById('down').addEventListener('click', notchDown);
 document.getElementById('neu').addEventListener('click', () => setNotch(0));
 document.getElementById('ebBtn').addEventListener('click', emergencyBrake);
-document.getElementById('restartBtn').addEventListener('click', restart);
+document.getElementById('menuBtn').addEventListener('click', openPause);
 document.getElementById('openA').addEventListener('click', () => pressOpen('A'));
 document.getElementById('openB').addEventListener('click', () => pressOpen('B'));
 document.getElementById('closeBtn').addEventListener('click', pressClose);
 document.getElementById('dirBtn').addEventListener('click', toggleDir);
 skipBtnEl.addEventListener('click', doSkip);
+document.getElementById('pmMain').addEventListener('click', backToMenu);
+document.getElementById('pmRestart').addEventListener('click', () => { closePause(); restart(); });
+document.getElementById('pmSound').addEventListener('click', toggleSound);
+document.getElementById('pauseClose').addEventListener('click', closePause);
 soundBtnEl.addEventListener('click', toggleSound);
 
 // ---------- 키보드 ----------
 // ↑/W = 밀기(B), ↓/S = 당김(P), Space/E = 비상제동, 0/N = 중립,
 // O = 열림①, P = 열림②(둘 다 동시에), C = 닫힘, G = 전진/후진, K = 시각 스킵, T = 시각표, R = 다시하기
 addEventListener('keydown', (e) => {
+  if (screenMode === 'game' && pauseOpen) return;   // 메뉴 열림: 게임 키 차단
   if (screenMode !== 'game') {                      // 메뉴 상태: 게임 키 차단, M(사운드)만 허용
     if (!e.repeat && (e.key === 'm' || e.key === 'M')) toggleSound();
     return;
@@ -889,7 +970,7 @@ function pressClose() {
   sfxDoorClose();
   if (doorOpenT < DWELL_MIN) {
     earlyClose = true;
-    score -= EARLY_CLOSE_PENALTY;
+    addScore('door', -EARLY_CLOSE_PENALTY);
     showMsg(`승하차 시간 부족! 15초 전에 닫았습니다 (-${EARLY_CLOSE_PENALTY}점)`, 3500);
   } else {
     showMsg('스크린도어가 닫힙니다. 출입문 닫힙니다', 2500);
@@ -900,7 +981,7 @@ function pressClose() {
 // 스킵: 시계를 출발 목표 10초 전으로 보내고, 생략한 시간만큼 승하차 시간에 더함
 // (실제 대기 + 생략 시간의 합이 15초를 넘으면 HUD에 "닫아도 됨" 표시)
 function canSkip() {
-  return stationed && waitingDepart && doorState === 'open' && v === 0 && clock < depTarget - SKIP_LEAD - 1;
+  return stationed && waitingDepart && doorState === 'open' && v === 0 && clock < depTarget - SKIP_LEAD;
 }
 function doSkip() {
   if (!canSkip()) return;
@@ -937,7 +1018,7 @@ function advanceStation() {
 function completeStop() {
   const cur = STATIONS[stationIdx];
   const bonus = earlyClose ? 0 : 20;
-  score += bonus;
+  addScore('door', bonus);
   earlyClose = false;
   stationed = false;
   openedOnce = false;
@@ -949,11 +1030,20 @@ function completeStop() {
 function finish() {
   finished = true;
   const s = Math.round(score);
+  const sg = v => (v >= 0 ? '+' : '') + (Math.round(v * 10) / 10);
+  const labels = { pos: '정위치', arr: '도착 지연', dep: '출발 지연', over: '과속', ats: 'ATS', door: '문 취급' };
+  const td = 'style="padding:3px 14px;text-align:left"';
+  const rows = Object.keys(labels).filter(k => k in bd)
+    .map(k => `<tr><td ${td}>${labels[k]}</td><td ${td}>${sg(bd[k])}</td></tr>`);
+  const raw = Object.values(bd).reduce((a, b) => a + b, 0);
+  const floorAdj = score - raw;
+  if (Math.abs(floorAdj) > 0.05) rows.push(`<tr><td ${td}>0점 하한 보정</td><td ${td}>${sg(floorAdj)}</td></tr>`);
   const grade = s >= MAX_TOTAL * 0.9 ? '명기관사' : s >= MAX_TOTAL * 0.7 ? '숙련 기관사' : '수습 기관사';
   resultEl.innerHTML = `
     <h2>운행 완료</h2>
     <p>최종 점수 <b>${s}</b>점</p>
     <p>${grade}</p>
+    <table style="margin:8px auto;border-collapse:collapse;font-size:15px">${rows.join('')}</table>
     <button class="btn" onclick="restart()">다시 시작 (R)</button>`;
   resultEl.style.display = 'block';
   sfxFinale(s >= MAX_TOTAL * 0.9 ? 'top' : s >= MAX_TOTAL * 0.7 ? 'mid' : 'low');
@@ -981,7 +1071,7 @@ function onHalt(target) {
   let grade = null;
   if (firstHalt && !wasAts) {
     const r = stopPoints(e);
-    score += r.pts;
+    addScore('pos', r.pts);
     grade = r.grade;
     parts.push(`${r.grade} (+${r.pts}점)`);
   } else {
@@ -992,7 +1082,7 @@ function onHalt(target) {
     const delay = clock - target.arr;
     if (delay > ARR_TOL) {
       const pen = Math.min(ARR_CAP, (delay - ARR_TOL) * ARR_PEN_PER_SEC);
-      score -= pen;
+      addScore('arr', -pen);
       parts.push(`도착 +${Math.round(delay)}초 (-${pen.toFixed(1)}점)`);
     } else {
       parts.push('도착 감점 없음');
@@ -1028,7 +1118,7 @@ function update(dt) {
   if (seg !== segIdx) { segIdx = seg; segOverPen = 0; }
   if (dir > 0 && spOver > OVER_TOL && spOver <= ATS_KMH && segOverPen < OVER_CAP) {
     const p = Math.min(OVER_PEN * dt, OVER_CAP - segOverPen);
-    score -= p;
+    addScore('over', -p);
     segOverPen += p;
   }
 
@@ -1067,7 +1157,7 @@ function update(dt) {
     const delay = Math.round(clock - depTarget);
     const late = Math.max(0, delay - DEP_TOL);
     const pen = late * DEP_PEN_PER_SEC;
-    score -= pen;
+    addScore('dep', -pen);
     const tag = delay <= DEP_TOL ? '정시' : `지연 ${delay}초, -${pen}점`;
     showMsg(`${depName} 출발 ${fmt(clock)} (목표 ${fmt(depTarget)}, ${tag})`, 3500);
   }
@@ -1079,7 +1169,7 @@ function update(dt) {
     atsAlarm = true;
     atsBeepT = 0;
     sfxAtsTrigger();
-    score -= ATS_PEN;
+    addScore('ats', -ATS_PEN);
     showMsg(`ATS 작동! 과속으로 자동 비상제동 (-${ATS_PEN}점)`, 3000);
   }
 
@@ -1374,7 +1464,7 @@ function updateCamera(dt) {
   const bob = Math.sin(t * 11) * 0.008 * sp;
   camera.position.set(sway, 2.1 + bob, -x);
   camera.lookAt(sway * 0.3, 1.7, -x - 60);
-  const fov = 62 + sp * 6;
+  const fov = 62 + sp * 6 + (camera.aspect < 0.8 ? 12 : 0);   // 세로 화면이면 시야 넓힘
   if (Math.abs(camera.fov - fov) > 0.01) {
     camera.fov = fov;
     camera.updateProjectionMatrix();
@@ -1467,7 +1557,7 @@ function updateHUD() {
 // ---------- 시작 / 재시작 ----------
 function restart() {
   x = 0; v = 0; notch = 0; dir = 1; emergency = false; atsHalt = false;
-  stationIdx = 0; score = 0; finished = false;
+  stationIdx = 0; score = 0; finished = false; bd = {};
   stationed = false; stopScored = false; arrScored = false; openedOnce = false; earlyClose = false;
   doorState = 'closed'; doorTimer = 0; doorOpenT = 0;
   waitingDepart = false; depTarget = 0; depName = '';
@@ -1488,6 +1578,16 @@ addEventListener('resize', () => {
   camera.updateProjectionMatrix();
   updateLever();
 });
+
+// 화면 크기에 맞춰 HUD 위치 조정 (정보 패널·조작판 높이를 CSS 변수로 전달)
+if (window.ResizeObserver) {
+  const ro = new ResizeObserver(() => {
+    document.documentElement.style.setProperty('--info-h', infoEl.offsetHeight + 'px');
+    document.documentElement.style.setProperty('--lever-h', leverEl.offsetHeight + 'px');
+  });
+  ro.observe(infoEl);
+  ro.observe(leverEl);
+}
 
 // ---------- 메뉴 / 화면 전환 (v0.11.0) ----------
 let screenMode = 'menu';                           // 'menu' | 'game'
@@ -1516,7 +1616,21 @@ function startGame() {
   if (document.activeElement) document.activeElement.blur();
   last = performance.now();
 }
+function openPause() {
+  if (screenMode !== 'game') return;
+  pauseOpen = true;
+  document.body.classList.add('paused');
+  pauseSoundEl.textContent = soundOn ? '🔊 소리 끄기' : '🔇 소리 켜기';
+  leverEl.classList.add('menu-open');
+  if (document.activeElement) document.activeElement.blur();
+}
+function closePause() {
+  pauseOpen = false;
+  document.body.classList.remove('paused');
+  leverEl.classList.remove('menu-open');
+}
 function backToMenu() {
+  closePause();
   restart();                                   // 복귀 시 초기화
   screenMode = 'menu';
   closeHelp();
@@ -1532,14 +1646,14 @@ helpModalEl.addEventListener('click', (e) => { if (e.target === helpModalEl) clo
 addEventListener('keydown', (e) => {
   if (e.key !== 'Escape') return;
   if (helpModalEl.classList.contains('open')) closeHelp();
-  else if (screenMode === 'game') backToMenu();
+  else if (screenMode === 'game') { if (pauseOpen) closePause(); else openPause(); }
 });
 
 let last = performance.now();
 function frame(now) {
   const dt = Math.min(0.05, (now - last) / 1000);
   last = now;
-  if (!finished && screenMode === 'game') update(dt);
+  if (!finished && screenMode === 'game' && !pauseOpen) update(dt);
   if (score < 0) score = 0;                    // 점수 하한 0
   updatePSD3D(dt);
   updateCamera(dt);
