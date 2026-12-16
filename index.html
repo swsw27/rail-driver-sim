@@ -2,7 +2,7 @@
 <html lang="ko">
 <head>
 <meta charset="UTF-8">
-<!-- v0.12.0 -->
+<!-- v0.13.0 -->
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>정위치를 지나치기 전에: 철도 운전 시뮬레이터</title>
 <style>
@@ -292,10 +292,10 @@
   <div class="sub">철도 운전 시뮬레이터</div>
   <div class="cards">
     <button class="mcard green" id="cardSubway"><div class="t">지하철 운전</div><div class="e">subway</div></button>
-    <button class="mcard blue" id="cardHsr"><span class="badge">준비 중</span><div class="t">고속철도 운전</div><div class="e">high-speed rail</div></button>
+    <button class="mcard blue" id="cardHsr"><div class="t">고속철도 운전</div><div class="e">high-speed rail</div></button>
     <button class="mcard orange" id="cardHelp"><div class="t">도움말</div><div class="e">help</div></button>
   </div>
-  <div class="ver" id="menuVer">v0.12.0</div>
+  <div class="ver" id="menuVer">v0.13.0</div>
 </div>
 <div id="menuToast"></div>
 <div id="helpModal">
@@ -321,7 +321,7 @@
     <h3>점수 규칙 요약</h3>
     <ul>
       <li>정위치: 0.2m 이내 만점 120점, 10m에서 0점</li>
-      <li>문 취급 완료 +20점, 15초 전에 닫으면 -50점</li>
+      <li>문 취급 완료 +20점, 최소 승하차 시간(지하철 15초 · 고속철도 30초) 전에 닫으면 -50점</li>
       <li>과속: 제한속도 +5km/h까지 감점 없음, 그 이상은 초당 감점, +10km/h 넘으면 ATS -60점</li>
       <li>도착 지연: 10초까지 감점 없음, 초과분 초당 0.5점 (역당 최대 20점)</li>
       <li>출발 지연: 10초까지 감점 없음, 초과분 초당 2점</li>
@@ -403,56 +403,119 @@
 <div id="result" class="panel"></div>
 
 <script>
-// ---------- 기본 설정 ----------
-const VMAX = 31;              // 전진 최고 속도(m/s, 약 112km/h)
+// ---------- 모드별 설정 (v0.13.0) ----------
+// 모드마다 다른 값은 MODES에, 지금 모드는 CFG에 들어 있음. 아래 대문자 변수는 applyMode()가 CFG에서 채움.
 const REV_VMAX = 10 / 3.6;    // 후진 최고 속도(m/s, 10km/h)
 const REV_LIMIT_KMH = 10;     // 후진 제한 표시값
-const GAUGE_MAX = 112;        // 속도계 최대 눈금(km/h)
 const X_MIN = -30;            // 후진 한계 위치(m)
 const RESIST = 0.03;          // 주행 저항 (m/s²)
-const ACC = [0, 0.25, 0.45, 0.65, 0.9];          // P0~P4 가속도
-const DEC = [0, 0.2, 0.35, 0.5, 0.65, 0.8, 1.0, 1.2]; // B0~B7 감속도
-const EB_DEC = 2.8;           // 비상제동 감속도
-const PSD_RANGE = 10;         // 정차구역 ±m
-const OPEN_T = 1.2;           // 문 열림 소요 시간(초)
-const CLOSE_T = 1.5;          // 문 닫힘 소요 시간(초)
 
-// 과속 규칙
-const OVER_TOL = 5;           // 허용 초과(km/h): 이 이내 감점 없음
-const ATS_KMH = 10;           // 이 초과 시 ATS 발동
-const OVER_PEN = 1;           // 주의 구간 초당 감점
-const OVER_CAP = 20;          // 제한속도 구간당 최대 감점
-const ATS_PEN = 60;           // ATS 발동 감점
+// 두 모드가 같은 규칙 값 (모드별로 다르게 하려면 MODES 쪽에서 덮어쓰면 됨)
+const BASE_RULES = {
+  openT: 1.2,            // 문 열림 소요 시간(초)
+  closeT: 1.5,           // 문 닫힘 소요 시간(초)
+  overTol: 5,            // 허용 초과(km/h): 이 이내 감점 없음
+  atsKmh: 10,            // 이 초과 시 ATS 발동
+  overPen: 1,            // 주의 구간 초당 감점
+  overCap: 20,           // 제한속도 구간당 최대 감점
+  atsPen: 60,            // ATS 발동 감점
+  earlyClosePenalty: 50, // 최소 승하차 시간 전 닫힘 감점
+  depTol: 10,            // 출발 허용 지연(초)
+  depPenPerSec: 2,       // 출발 지연 초당 감점
+  arrTol: 10,            // 도착 지연 허용(초)
+  arrPenPerSec: 0.5,     // 도착 지연 초당 감점
+  arrCap: 20,            // 역당 도착 지연 최대 감점
+  skipLead: 10,          // 스킵 후 출발 목표까지 남는 시간(초)
+};
 
-// 시각표 / 승하차 / 점수
-const DWELL_MIN = 15;         // 문이 완전히 열린 뒤 최소 승하차 시간(초)
-const EARLY_CLOSE_PENALTY = 50; // 15초 전 닫힘 감점
-const DEP_TOL = 10;           // 출발 허용 지연(초)
-const DEP_PEN_PER_SEC = 2;    // 출발 지연 초당 감점
-const ARR_TOL = 10;           // 도착 지연 허용(초)
-const ARR_PEN_PER_SEC = 0.5;  // 도착 지연 초당 감점
-const ARR_CAP = 20;           // 역당 도착 지연 최대 감점
-const SKIP_LEAD = 10;         // 스킵 후 출발 목표까지 남는 시간(초)
-const MAX_TOTAL = 560;        // 최고점 (정위치 120×4 + 문 취급 20×4)
+const MODES = {
+  subway: Object.assign({}, BASE_RULES, {
+    id: 'subway', name: '지하철',
+    vmax: 31,                                  // 전진 최고 속도(m/s, 약 112km/h)
+    gaugeMax: 112, gaugeTicks: [0, 20, 40, 60, 80, 100, 112],
+    acc: [0, 0.25, 0.45, 0.65, 0.9],           // P0~P4 가속도
+    dec: [0, 0.2, 0.35, 0.5, 0.65, 0.8, 1.0, 1.2], // B0~B7 감속도
+    ebDec: 2.8,                                // 비상제동 감속도
+    psdRange: 10,                              // 정차구역 ±m
+    dwellMin: 15,                              // 문이 완전히 열린 뒤 최소 승하차 시간(초)
+    jointSpacing: 12.5,                        // 레일 이음매 간격(m)
+    windFreq: 1500, windMul: 1,                // 바람·바퀴 소음 파라미터
+    approachM: 150,                            // "접근 중" 표시 거리(m)
+    lookAhead: 0,                              // 다음 제한속도 미리 표시 거리(m), 0이면 끔
+    scroll: false, trackLen: 3200, platLen: 140, fog: [150, 900], far: 2000,
+    origin: null,                              // 출발역(표시만, 점수 없음)
+    stations: [
+      { name: '해뜸역',  stop: 400,  arr: 60,   dep: 100  },
+      { name: '달빛역',  stop: 1100, arr: 190,  dep: 230  },
+      { name: '은하역',  stop: 1900, arr: 320,  dep: 360  },
+      { name: '종착역',  stop: 2700, arr: 450,  dep: null },
+    ],
+    // 구간별 제한속도 (from: 시작 위치 m, kmh)
+    limits: [
+      { from: 0,    kmh: 60 },
+      { from: 600,  kmh: 90 },
+      { from: 900,  kmh: 50 },
+      { from: 1300, kmh: 90 },
+      { from: 1600, kmh: 60 },
+      { from: 2200, kmh: 80 },
+      { from: 2500, kmh: 50 },
+      { from: 2900, kmh: 40 },
+    ],
+  }),
+  hsr: Object.assign({}, BASE_RULES, {
+    id: 'hsr', name: '고속철도',
+    vmax: 305 / 3.6,                           // 305km/h (약 84.7m/s)
+    gaugeMax: 340, gaugeTicks: [0, 50, 100, 150, 200, 250, 300, 340],
+    acc: [0, 0.3, 0.5, 0.75, 1.0],
+    dec: [0, 0.12, 0.25, 0.4, 0.5, 0.6, 0.7, 0.8], // 상용 최대 0.8
+    ebDec: 1.2,
+    psdRange: 15,
+    dwellMin: 30,
+    jointSpacing: 100,
+    windFreq: 2600, windMul: 1.6,
+    approachM: 5000,
+    lookAhead: 8000,
+    scroll: true, trackLen: 3200, platLen: 200, fog: [250, 1600], far: 2500,
+    origin: { name: '새벽역', stop: 0 },
+    // 도착·출발 시각은 이상적 운전 시뮬레이션(최단 약 10.2/13.4/14.3분)에 약 100초 여유를 더해 정함
+    stations: [
+      { name: '한빛역', stop: 38000,  arr: 720,  dep: 780  },
+      { name: '노을역', stop: 92000,  arr: 1680, dep: 1740 },
+      { name: '종착역', stop: 150000, arr: 2700, dep: null },
+    ],
+    // 각 역 앞 1.5km 120km/h, 역을 떠난 뒤 300m 지나면 다시 305km/h
+    // 주의: 305km/h로 구간에 진입해 ATS가 걸리면 정지까지 약 2.9km라 역을 약 1.4km 지나침 (후진 10km/h로 약 8분).
+    // 대안(미적용): 역 앞 6km~1.5km에 200km/h 단계를 하나 더 두면 ATS가 걸려도 역 앞에서 멈춤.
+    limits: [
+      { from: 0,      kmh: 305 },
+      { from: 36500,  kmh: 120 }, { from: 38300,  kmh: 305 },
+      { from: 90500,  kmh: 120 }, { from: 92300,  kmh: 305 },
+      { from: 148500, kmh: 120 },
+    ],
+  }),
+};
 
-const STATIONS = [
-  { name: '해뜸역',  stop: 400,  arr: 60,   dep: 100  },
-  { name: '달빛역',  stop: 1100, arr: 190,  dep: 230  },
-  { name: '은하역',  stop: 1900, arr: 320,  dep: 360  },
-  { name: '종착역',  stop: 2700, arr: 450,  dep: null },
-];
+let CFG = MODES.subway;
+let VMAX, GAUGE_MAX, ACC, DEC, EB_DEC, PSD_RANGE, OPEN_T, CLOSE_T;
+let OVER_TOL, ATS_KMH, OVER_PEN, OVER_CAP, ATS_PEN;
+let DWELL_MIN, EARLY_CLOSE_PENALTY, DEP_TOL, DEP_PEN_PER_SEC, ARR_TOL, ARR_PEN_PER_SEC, ARR_CAP, SKIP_LEAD;
+let MAX_TOTAL, STATIONS, LIMITS, JOINT_SPACING;
 
-// 구간별 제한속도 (from: 시작 위치 m, kmh)
-const LIMITS = [
-  { from: 0,    kmh: 60 },
-  { from: 600,  kmh: 90 },
-  { from: 900,  kmh: 50 },
-  { from: 1300, kmh: 90 },
-  { from: 1600, kmh: 60 },
-  { from: 2200, kmh: 80 },
-  { from: 2500, kmh: 50 },
-  { from: 2900, kmh: 40 },
-];
+function applyMode(id) {
+  const c = MODES[id];
+  CFG = c;
+  VMAX = c.vmax; GAUGE_MAX = c.gaugeMax; ACC = c.acc; DEC = c.dec; EB_DEC = c.ebDec;
+  PSD_RANGE = c.psdRange; OPEN_T = c.openT; CLOSE_T = c.closeT;
+  OVER_TOL = c.overTol; ATS_KMH = c.atsKmh; OVER_PEN = c.overPen; OVER_CAP = c.overCap; ATS_PEN = c.atsPen;
+  DWELL_MIN = c.dwellMin; EARLY_CLOSE_PENALTY = c.earlyClosePenalty;
+  DEP_TOL = c.depTol; DEP_PEN_PER_SEC = c.depPenPerSec;
+  ARR_TOL = c.arrTol; ARR_PEN_PER_SEC = c.arrPenPerSec; ARR_CAP = c.arrCap; SKIP_LEAD = c.skipLead;
+  STATIONS = c.stations; LIMITS = c.limits; JOINT_SPACING = c.jointSpacing;
+  MAX_TOTAL = STATIONS.length * 140;   // 정위치 120 + 문 취급 20, 역마다
+  segCapEl.textContent = OVER_CAP;
+  gaugeLimit = -1;
+  buildGauge();
+}
 
 const DOOR_LABEL = { closed: '닫힘', opening: '열리는 중', open: '열림', closing: '닫히는 중' };
 
@@ -512,7 +575,6 @@ const limLineEl = document.getElementById('limLine');
 const zG = document.getElementById('zG');
 const zY = document.getElementById('zY');
 const zR = document.getElementById('zR');
-segCapEl.textContent = OVER_CAP;
 
 // ---------- 속도계 ----------
 const SVGNS = 'http://www.w3.org/2000/svg';
@@ -530,9 +592,10 @@ function svgEl(tag, attrs) {
   for (const k in attrs) e.setAttribute(k, attrs[k]);
   return e;
 }
-{
+function buildGauge() {
   const tickG = document.getElementById('ticks');
-  for (const s of [0, 20, 40, 60, 80, 100, GAUGE_MAX]) {
+  while (tickG.firstChild) tickG.removeChild(tickG.firstChild);
+  for (const s of CFG.gaugeTicks) {
     const [x1, y1] = gPt(s, GR - 17), [x2, y2] = gPt(s, GR - 10);
     tickG.appendChild(svgEl('line', {
       x1: x1.toFixed(1), y1: y1.toFixed(1), x2: x2.toFixed(1), y2: y2.toFixed(1),
@@ -563,6 +626,8 @@ function setGaugeLimit(lim) {
   limLineEl.setAttribute('x2', x2.toFixed(1));
   limLineEl.setAttribute('y2', y2.toFixed(1));
 }
+
+applyMode('subway');   // 기본 모드 (gauge 함수 정의 이후여야 함)
 
 // ---------- 표시 유틸 ----------
 // sec: 06:00:00 기준 경과 초 → "HH:MM:SS"
@@ -607,7 +672,6 @@ let soundOn = false;
 let brakeFilter = null, brakeGain = null, squealOsc = null, squealGain = null;
 let brakeAmt = 0;                 // 현재 감속 명령의 크기 (0~1), update()에서 갱신
 let railDist = 0;                 // 마지막 레일 이음매 이후 이동 거리(m)
-const JOINT_SPACING = 12.5;       // 레일 이음매 간격(m)
 let atsAlarm = false, atsBeepT = 0, atsBeepHi = false;   // ATS 경고음 (ATS 제동 중 반복)
 let cautionT = 0;                 // 과속 주의음 반복 타이머
 
@@ -819,8 +883,8 @@ function updateSound() {
   droneOsc.frequency.setTargetAtTime(40 + 70 * sp, t, 0.1);
   droneFilter.frequency.setTargetAtTime(200 + 600 * sp, t, 0.1);
   droneGain.gain.setTargetAtTime(moving ? 0.02 + 0.07 * sp : 0, t, 0.15);
-  noiseFilter.frequency.setTargetAtTime(400 + 1500 * sp, t, 0.1);
-  noiseGain.gain.setTargetAtTime(moving ? 0.02 + 0.09 * sp : 0, t, 0.15);
+  noiseFilter.frequency.setTargetAtTime(400 + CFG.windFreq * sp, t, 0.1);
+  noiseGain.gain.setTargetAtTime(moving ? (0.02 + 0.09 * sp) * CFG.windMul : 0, t, 0.15);
 
   // 제동음: 감속 명령 크기에 비례, 속도가 줄면 함께 약해짐
   const braking = on && brakeAmt > 0 && v > 0.3;
@@ -954,7 +1018,7 @@ function tryOpen() {
   if (doorState !== 'closed') return;
   if (v > 0) { showMsg('완전히 정차한 뒤에 문을 열 수 있어요'); return; }
   if (!stationed || Math.abs(x - STATIONS[stationIdx].stop) > PSD_RANGE) {
-    showMsg('정차구역(±10m) 안에 세워야 문이 열려요'); return;
+    showMsg(`정차구역(±${PSD_RANGE}m) 안에 세워야 문이 열려요`); return;
   }
   doorState = 'opening';
   doorTimer = OPEN_T;
@@ -971,7 +1035,7 @@ function pressClose() {
   if (doorOpenT < DWELL_MIN) {
     earlyClose = true;
     addScore('door', -EARLY_CLOSE_PENALTY);
-    showMsg(`승하차 시간 부족! 15초 전에 닫았습니다 (-${EARLY_CLOSE_PENALTY}점)`, 3500);
+    showMsg(`승하차 시간 부족! ${DWELL_MIN}초 전에 닫았습니다 (-${EARLY_CLOSE_PENALTY}점)`, 3500);
   } else {
     showMsg('스크린도어가 닫힙니다. 출입문 닫힙니다', 2500);
   }
@@ -998,6 +1062,11 @@ function segOf(pos) {
   return k;
 }
 function limitAt(pos) { return LIMITS[segOf(pos)].kmh; }
+// 앞쪽에 더 낮은 제한속도 구간이 있으면 그 첫 구간 (고속 모드의 제동 예고용)
+function nextLowerLimit(pos, cur) {
+  for (const L of LIMITS) if (L.from > pos && L.from - pos <= CFG.lookAhead && L.kmh < cur) return L;
+  return null;
+}
 
 function showMsg(text, ms = 2500) {
   msgEl.textContent = text;
@@ -1142,7 +1211,7 @@ function update(dt) {
         doorState = 'open';
         openedOnce = true;
         doorOpenT = 0;
-        showMsg('문이 열렸습니다. 승하차 15초 이상 기다린 뒤 닫으세요', 3000);
+        showMsg(`문이 열렸습니다. 승하차 ${DWELL_MIN}초 이상 기다린 뒤 닫으세요`, 3000);
       } else {
         doorState = 'closed';
         if (stationed && openedOnce) { completeStop(); return; }
@@ -1185,7 +1254,7 @@ function update(dt) {
     a = -DEC[-notch];
   }
   if (v > 0) a -= RESIST;
-  brakeAmt = emergency ? 1 : notch < 0 ? Math.min(1, DEC[-notch] / 1.2) : 0;
+  brakeAmt = emergency ? 1 : notch < 0 ? Math.min(1, DEC[-notch] / DEC[DEC.length - 1]) : 0;
 
   const prevV = v;
   v = Math.max(0, v + a * dt);
@@ -1243,153 +1312,10 @@ function makeTexture(draw, w, h) {
 }
 const rnd = (a, b) => a + Math.random() * (b - a);
 
-// 지면 / 자갈
-const TRACK_START = 60;
-const TRACK_LEN = 3200;
-const TRACK_CENTER = TRACK_START - TRACK_LEN / 2;
-
-const ground = new THREE.Mesh(
-  new THREE.PlaneGeometry(900, 4000),
-  new THREE.MeshLambertMaterial({ color: 0x6fa35a })
-);
-ground.rotation.x = -Math.PI / 2;
-ground.position.set(0, -0.05, -1500);
-scene.add(ground);
-
-const ballast = new THREE.Mesh(
-  new THREE.BoxGeometry(6, 0.3, TRACK_LEN),
-  new THREE.MeshLambertMaterial({ color: 0x8a8a86 })
-);
-ballast.position.set(0, -0.15, TRACK_CENTER);
-scene.add(ballast);
-
-// 레일
-const railMat = new THREE.MeshLambertMaterial({ color: 0xbfc4c9 });
-for (const sx of [-0.72, 0.72]) {
-  const r = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.14, TRACK_LEN), railMat);
-  r.position.set(sx, 0.07, TRACK_CENTER);
-  scene.add(r);
-}
-
-// 침목 (InstancedMesh)
+// ---------- 3D 장면 (모드별로 buildWorld에서 생성, v0.13.0) ----------
 const SLEEPER_GAP = 0.6;
-const SLEEPERS = Math.floor(TRACK_LEN / SLEEPER_GAP);
-const sleepers = new THREE.InstancedMesh(
-  new THREE.BoxGeometry(2.6, 0.12, 0.25),
-  new THREE.MeshLambertMaterial({ color: 0x5a4a3a }),
-  SLEEPERS
-);
-{
-  const dummy = new THREE.Object3D();
-  for (let i = 0; i < SLEEPERS; i++) {
-    dummy.position.set(0, -0.03, TRACK_START - i * SLEEPER_GAP);
-    dummy.updateMatrix();
-    sleepers.setMatrixAt(i, dummy.matrix);
-  }
-  sleepers.instanceMatrix.needsUpdate = true;
-}
-scene.add(sleepers);
-
-// 스크린도어 (PSD) 문짝: 정위치 범위(±10m)를 덮는 4장, 열릴 때 위로 올라감
-const psdDoors = [];
-
-// 역 만들기
-STATIONS.forEach((st, si) => {
-  const len = 140;
-  const zc = -(st.stop - 50);
-
-  // 승강장
-  const plat = new THREE.Mesh(
-    new THREE.BoxGeometry(3, 0.9, len),
-    new THREE.MeshLambertMaterial({ color: 0xb8b8b8 })
-  );
-  plat.position.set(3.2, 0.45, zc);
-  scene.add(plat);
-
-  // 노란 안전선
-  const edge = new THREE.Mesh(
-    new THREE.BoxGeometry(0.25, 0.02, len),
-    new THREE.MeshLambertMaterial({ color: 0xe6c84a })
-  );
-  edge.position.set(1.85, 0.91, zc);
-  scene.add(edge);
-
-  // 지붕(차양)과 기둥
-  const roof = new THREE.Mesh(
-    new THREE.BoxGeometry(4.8, 0.3, len),
-    new THREE.MeshLambertMaterial({ color: 0x4a5a6a })
-  );
-  roof.position.set(4.2, 4.5, zc);
-  scene.add(roof);
-  const colMat = new THREE.MeshLambertMaterial({ color: 0x707b86 });
-  for (let z = zc - len / 2 + 5; z < zc + len / 2; z += 20) {
-    const col = new THREE.Mesh(new THREE.BoxGeometry(0.3, 4.5, 0.3), colMat);
-    col.position.set(6.3, 2.25, z);
-    scene.add(col);
-  }
-
-  // 스크린도어 고정 유리벽 + 상단 레일
-  const glass = new THREE.Mesh(
-    new THREE.BoxGeometry(0.04, 1.5, len),
-    new THREE.MeshLambertMaterial({ color: 0xbfe8ff, transparent: true, opacity: 0.2 })
-  );
-  glass.position.set(1.75, 1.65, zc);
-  scene.add(glass);
-  const psdRail = new THREE.Mesh(
-    new THREE.BoxGeometry(0.1, 0.12, len),
-    new THREE.MeshLambertMaterial({ color: 0x3a4a5a })
-  );
-  psdRail.position.set(1.75, 2.45, zc);
-  scene.add(psdRail);
-
-  // 정위치 범위(±10m)를 덮는 스크린도어 문짝 4장 (각 5m)
-  for (let k = 0; k < 4; k++) {
-    const off = -7.5 + k * 5;
-    const panel = new THREE.Mesh(
-      new THREE.BoxGeometry(0.06, 1.5, 5),
-      new THREE.MeshLambertMaterial({ color: 0xcfeeff, transparent: true, opacity: 0.45 })
-    );
-    panel.position.set(1.75, 1.65, -(st.stop + off));
-    scene.add(panel);
-    psdDoors.push({ mesh: panel, si, baseY: 1.65 });
-  }
-
-  // 역명 간판
-  const sign = new THREE.Mesh(
-    new THREE.PlaneGeometry(4, 1),
-    new THREE.MeshBasicMaterial({
-      map: makeTexture((g, w, h) => {
-        g.fillStyle = '#2c3e50'; g.fillRect(0, 0, w, h);
-        g.fillStyle = '#ffffff';
-        g.font = 'bold 120px "Noto Sans KR", "Malgun Gothic", sans-serif';
-        g.textAlign = 'center'; g.textBaseline = 'middle';
-        g.fillText(st.name, w / 2, h / 2 + 8);
-      }, 1024, 256),
-      side: THREE.DoubleSide
-    })
-  );
-  sign.position.set(3.6, 3.6, -st.stop + 50 - 2);
-  scene.add(sign);
-
-  // 정위치 범위(초록, ±10m)와 정차 목표선(빨강)
-  const zone = new THREE.Mesh(
-    new THREE.PlaneGeometry(1.9, 20),
-    new THREE.MeshBasicMaterial({ color: 0x50dc78, transparent: true, opacity: 0.45 })
-  );
-  zone.rotation.x = -Math.PI / 2;
-  zone.position.set(0, 0.04, -st.stop);
-  scene.add(zone);
-
-  const line = new THREE.Mesh(
-    new THREE.PlaneGeometry(1.9, 0.25),
-    new THREE.MeshBasicMaterial({ color: 0xff5555 })
-  );
-  line.rotation.x = -Math.PI / 2;
-  line.position.set(0, 0.05, -st.stop);
-  scene.add(line);
-});
-
-// 제한속도 표지판 (오른쪽 선로변)
+let psdDoors = [];
+let worldGroup = null, scrollGroup = null, wrapItems = [];
 const limitMats = {};
 function limitMat(kmh) {
   if (!limitMats[kmh]) {
@@ -1410,15 +1336,192 @@ function limitMat(kmh) {
   }
   return limitMats[kmh];
 }
+
+function disposeWorld() {
+  if (!worldGroup) return;
+  scene.remove(worldGroup);
+  worldGroup.traverse(o => {
+    if (o.geometry) o.geometry.dispose();
+    if (o.material) {
+      for (const m of (Array.isArray(o.material) ? o.material : [o.material])) {
+        if (m.map) m.map.dispose();
+        m.dispose();
+      }
+    }
+  });
+  worldGroup = null; scrollGroup = null;
+  for (const k in limitMats) delete limitMats[k];
+  psdDoors = []; wrapItems = [];
+}
+
+function buildWorld() {
+disposeWorld();
+const W = new THREE.Group();          // 월드 전체
+scene.add(W);
+worldGroup = W;
+// 고속 모드: 선로·지면은 열차를 따라 이동하는 그룹(침목 간격 단위로 이동해 티가 안 남)
+const SG = CFG.scroll ? new THREE.Group() : W;
+if (CFG.scroll) { W.add(SG); scrollGroup = SG; }
+scene.fog = new THREE.Fog(SKY, CFG.fog[0], CFG.fog[1]);
+camera.far = CFG.far;
+camera.updateProjectionMatrix();
+
+// 지면 / 자갈
+const TRACK_START = 60;
+const TRACK_LEN = CFG.trackLen;
+const TRACK_CENTER = TRACK_START - TRACK_LEN / 2;
+
+const ground = new THREE.Mesh(
+  new THREE.PlaneGeometry(900, 4000),
+  new THREE.MeshLambertMaterial({ color: 0x6fa35a })
+);
+ground.rotation.x = -Math.PI / 2;
+ground.position.set(0, -0.05, -1500);
+SG.add(ground);
+
+const ballast = new THREE.Mesh(
+  new THREE.BoxGeometry(6, 0.3, TRACK_LEN),
+  new THREE.MeshLambertMaterial({ color: 0x8a8a86 })
+);
+ballast.position.set(0, -0.15, TRACK_CENTER);
+SG.add(ballast);
+
+// 레일
+const railMat = new THREE.MeshLambertMaterial({ color: 0xbfc4c9 });
+for (const sx of [-0.72, 0.72]) {
+  const r = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.14, TRACK_LEN), railMat);
+  r.position.set(sx, 0.07, TRACK_CENTER);
+  SG.add(r);
+}
+
+// 침목 (InstancedMesh)
+const SLEEPERS = Math.floor(TRACK_LEN / SLEEPER_GAP);
+const sleepers = new THREE.InstancedMesh(
+  new THREE.BoxGeometry(2.6, 0.12, 0.25),
+  new THREE.MeshLambertMaterial({ color: 0x5a4a3a }),
+  SLEEPERS
+);
+{
+  const dummy = new THREE.Object3D();
+  for (let i = 0; i < SLEEPERS; i++) {
+    dummy.position.set(0, -0.03, TRACK_START - i * SLEEPER_GAP);
+    dummy.updateMatrix();
+    sleepers.setMatrixAt(i, dummy.matrix);
+  }
+  sleepers.instanceMatrix.needsUpdate = true;
+}
+SG.add(sleepers);
+
+// 스크린도어 (PSD) 문짝: 정위치 범위(±10m)를 덮는 4장, 열릴 때 위로 올라감
+
+// 역 만들기
+const makeStation = (st, si) => {
+  const len = CFG.platLen;
+  const zc = -(st.stop - 50);
+
+  // 승강장
+  const plat = new THREE.Mesh(
+    new THREE.BoxGeometry(3, 0.9, len),
+    new THREE.MeshLambertMaterial({ color: 0xb8b8b8 })
+  );
+  plat.position.set(3.2, 0.45, zc);
+  W.add(plat);
+
+  // 노란 안전선
+  const edge = new THREE.Mesh(
+    new THREE.BoxGeometry(0.25, 0.02, len),
+    new THREE.MeshLambertMaterial({ color: 0xe6c84a })
+  );
+  edge.position.set(1.85, 0.91, zc);
+  W.add(edge);
+
+  // 지붕(차양)과 기둥
+  const roof = new THREE.Mesh(
+    new THREE.BoxGeometry(4.8, 0.3, len),
+    new THREE.MeshLambertMaterial({ color: 0x4a5a6a })
+  );
+  roof.position.set(4.2, 4.5, zc);
+  W.add(roof);
+  const colMat = new THREE.MeshLambertMaterial({ color: 0x707b86 });
+  for (let z = zc - len / 2 + 5; z < zc + len / 2; z += 20) {
+    const col = new THREE.Mesh(new THREE.BoxGeometry(0.3, 4.5, 0.3), colMat);
+    col.position.set(6.3, 2.25, z);
+    W.add(col);
+  }
+
+  // 스크린도어 고정 유리벽 + 상단 레일
+  const glass = new THREE.Mesh(
+    new THREE.BoxGeometry(0.04, 1.5, len),
+    new THREE.MeshLambertMaterial({ color: 0xbfe8ff, transparent: true, opacity: 0.2 })
+  );
+  glass.position.set(1.75, 1.65, zc);
+  W.add(glass);
+  const psdRail = new THREE.Mesh(
+    new THREE.BoxGeometry(0.1, 0.12, len),
+    new THREE.MeshLambertMaterial({ color: 0x3a4a5a })
+  );
+  psdRail.position.set(1.75, 2.45, zc);
+  W.add(psdRail);
+
+  // 정위치 범위(±10m)를 덮는 스크린도어 문짝 4장 (각 5m)
+  for (let k = 0; k < PSD_RANGE / 2.5; k++) {
+    const off = -(PSD_RANGE - 2.5) + k * 5;
+    const panel = new THREE.Mesh(
+      new THREE.BoxGeometry(0.06, 1.5, 5),
+      new THREE.MeshLambertMaterial({ color: 0xcfeeff, transparent: true, opacity: 0.45 })
+    );
+    panel.position.set(1.75, 1.65, -(st.stop + off));
+    W.add(panel);
+    psdDoors.push({ mesh: panel, si, baseY: 1.65 });
+  }
+
+  // 역명 간판
+  const sign = new THREE.Mesh(
+    new THREE.PlaneGeometry(4, 1),
+    new THREE.MeshBasicMaterial({
+      map: makeTexture((g, w, h) => {
+        g.fillStyle = '#2c3e50'; g.fillRect(0, 0, w, h);
+        g.fillStyle = '#ffffff';
+        g.font = 'bold 120px "Noto Sans KR", "Malgun Gothic", sans-serif';
+        g.textAlign = 'center'; g.textBaseline = 'middle';
+        g.fillText(st.name, w / 2, h / 2 + 8);
+      }, 1024, 256),
+      side: THREE.DoubleSide
+    })
+  );
+  sign.position.set(3.6, 3.6, -st.stop + 50 - 2);
+  W.add(sign);
+
+  // 정위치 범위(초록, ±10m)와 정차 목표선(빨강)
+  const zone = new THREE.Mesh(
+    new THREE.PlaneGeometry(1.9, PSD_RANGE * 2),
+    new THREE.MeshBasicMaterial({ color: 0x50dc78, transparent: true, opacity: 0.45 })
+  );
+  zone.rotation.x = -Math.PI / 2;
+  zone.position.set(0, 0.04, -st.stop);
+  W.add(zone);
+
+  const line = new THREE.Mesh(
+    new THREE.PlaneGeometry(1.9, 0.25),
+    new THREE.MeshBasicMaterial({ color: 0xff5555 })
+  );
+  line.rotation.x = -Math.PI / 2;
+  line.position.set(0, 0.05, -st.stop);
+  W.add(line);
+};
+if (CFG.origin) makeStation(CFG.origin, -1);   // 출발역: 표시만 (정차 판정 없음)
+STATIONS.forEach((st, si) => makeStation(st, si));
+
+// 제한속도 표지판 (오른쪽 선로변)
 const postMat = new THREE.MeshLambertMaterial({ color: 0x666666 });
 for (const L of LIMITS) {
   if (L.from === 0) continue;
   const post = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 2.2, 6), postMat);
   post.position.set(3.6, 1.1, -L.from);
-  scene.add(post);
+  W.add(post);
   const disc = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), limitMat(L.kmh));
   disc.position.set(3.6, 2.5, -L.from);
-  scene.add(disc);
+  W.add(disc);
 }
 
 // 주변 풍경: 나무, 건물, 먼 산
@@ -1433,7 +1536,8 @@ for (let i = 0; i < 260; i++) {
   const lf = new THREE.Mesh(leafGeo, leafMat); lf.position.y = 5.5; g.add(lf);
   g.position.set(side * rnd(9, 70), 0, rnd(TRACK_START, -TRACK_LEN));
   g.scale.setScalar(rnd(0.7, 1.4));
-  scene.add(g);
+  W.add(g);
+  wrapItems.push({ o: g, len: TRACK_LEN, behind: 100 });
 }
 const houseColors = [0xd9c9a3, 0xc8d6e0, 0xe0b4a0, 0xf0ece0];
 for (let i = 0; i < 40; i++) {
@@ -1444,14 +1548,29 @@ for (let i = 0; i < 40; i++) {
     new THREE.MeshLambertMaterial({ color: houseColors[i % houseColors.length] })
   );
   b.position.set(side * rnd(25, 80), h / 2, rnd(TRACK_START, -TRACK_LEN));
-  scene.add(b);
+  W.add(b);
+  wrapItems.push({ o: b, len: TRACK_LEN, behind: 100 });
 }
 const mountMat = new THREE.MeshLambertMaterial({ color: 0x5b7f4a });
 for (let i = 0; i < 16; i++) {
   const side = Math.random() < 0.5 ? -1 : 1;
   const m = new THREE.Mesh(new THREE.ConeGeometry(rnd(80, 160), rnd(120, 240), 8), mountMat);
   m.position.set(side * rnd(250, 500), 0, rnd(400, -3500));
-  scene.add(m);
+  W.add(m);
+  wrapItems.push({ o: m, len: 3900, behind: 400 });
+}
+
+
+updateWorld();
+}
+buildWorld();
+
+// 고속 모드: 선로 그룹을 열차 위치로 옮기고, 뒤로 처진 나무·건물·산을 앞쪽으로 재배치
+function updateWorld() {
+  if (!CFG.scroll || !scrollGroup) return;
+  scrollGroup.position.z = -Math.round(x / SLEEPER_GAP) * SLEEPER_GAP;
+  const camZ = -x;
+  for (const w of wrapItems) while (w.o.position.z > camZ + w.behind) w.o.position.z -= w.len;
 }
 
 // ---------- 카메라 (기관사 눈높이) ----------
@@ -1499,7 +1618,12 @@ function updateHUD() {
   ovFillEl.style.width = Math.round(segOverPen / OVER_CAP * 100) + '%';
 
   // 상단 정보
-  limTxtEl.textContent = dir > 0 ? limit : `후진 ${REV_LIMIT_KMH}`;
+  let limStr = dir > 0 ? String(limit) : `후진 ${REV_LIMIT_KMH}`;
+  if (dir > 0 && CFG.lookAhead > 0) {
+    const nl = nextLowerLimit(x, limit);
+    if (nl) limStr += ` → ${nl.kmh} (${((nl.from - x) / 1000).toFixed(1)}km 앞)`;
+  }
+  limTxtEl.textContent = limStr;
   segPenEl.textContent = Math.round(segOverPen);
   segPenEl.style.color = segOverPen > 0 ? '#ff5252' : '#ccc';
   clockEl.textContent = fmt(clock);
@@ -1523,7 +1647,7 @@ function updateHUD() {
   } else if (waitingDepart) {
     const left = depTarget - clock;
     st = left > 0 ? `출발 대기 · ${Math.ceil(left)}초` : '출발 시각 · 마스콘을 당기세요';
-  } else if (d > 0 && d < 150) {
+  } else if (d > 0 && d < CFG.approachM) {
     st = `${t2.name} 접근 중`;
   } else {
     st = '운행 중';
@@ -1569,7 +1693,7 @@ function restart() {
   resultEl.style.display = 'none';
   updateLever();
   renderTT();
-  showMsg('마스콘을 당겨 P1부터 출발하세요. 정차구역(±10m) 안에 세워야 정차 처리돼요.', 5000);
+  showMsg(`${CFG.origin ? CFG.origin.name + ' 출발 · ' : ''}마스콘을 당겨 P1부터 출발하세요. 정차구역(±${PSD_RANGE}m) 안에 세워야 정차 처리돼요.`, 5000);
 }
 
 addEventListener('resize', () => {
@@ -1605,10 +1729,11 @@ function showMenuToast(text, ms = 2000) {
 function openHelp() { helpModalEl.classList.add('open'); }
 function closeHelp() { helpModalEl.classList.remove('open'); }
 
-function startGame() {
+function startGame(modeId = 'subway') {
   // 첫 사용자 동작: 오디오 컨텍스트만 준비 (사운드는 꺼진 상태 유지)
   if (!audioCtx) initAudio();
   if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume();
+  if (modeId !== CFG.id) { applyMode(modeId); buildWorld(); }
   restart();
   screenMode = 'game';
   document.body.classList.remove('in-menu');
@@ -1638,8 +1763,8 @@ function backToMenu() {
   menuEl.classList.remove('hide');
 }
 
-document.getElementById('cardSubway').addEventListener('click', startGame);
-document.getElementById('cardHsr').addEventListener('click', () => showMenuToast('준비 중인 기능입니다', 2000));
+document.getElementById('cardSubway').addEventListener('click', () => startGame('subway'));
+document.getElementById('cardHsr').addEventListener('click', () => startGame('hsr'));
 document.getElementById('cardHelp').addEventListener('click', openHelp);
 document.getElementById('helpClose').addEventListener('click', closeHelp);
 helpModalEl.addEventListener('click', (e) => { if (e.target === helpModalEl) closeHelp(); });
@@ -1656,6 +1781,7 @@ function frame(now) {
   if (!finished && screenMode === 'game' && !pauseOpen) update(dt);
   if (score < 0) score = 0;                    // 점수 하한 0
   updatePSD3D(dt);
+  updateWorld();
   updateCamera(dt);
   renderer.render(scene, camera);
   updateHUD();
